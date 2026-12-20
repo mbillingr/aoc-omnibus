@@ -1,0 +1,59 @@
+use std.console{lines};
+use std.iter;
+use std.a_star;
+use std.grid;
+
+
+struct Room {
+    name: Char,
+    recursive: Array[Char],
+    mundane: Array[Char],
+}
+
+
+fn read_rooms() {
+    gen {
+        loop {
+            let name_line = read_line();
+            let name = name_line[6];
+
+            read_line();
+
+            let recursive = read_grid();
+            let mundane = read_grid();
+
+            yield Room(name, recursive, mundane)
+
+            if read_line() == nothing {
+                break
+            }
+        }
+    }
+}
+
+
+fn read_grid() {
+    let block = console.lines().take_while(|row| row != "")
+    grid.from_lines(block)
+}
+
+
+fn neighbors(g) {
+    fn neighbors_of(p) {
+        println(p)
+        gen {
+            for q in grid.neighbors4(p, g.mundane.shape()) {
+                if g.mundane[q.0, q.1] == '.' {
+                    yield (q, 1)
+                }
+            }
+        }
+    }
+    neighbors_of
+}
+
+
+let rooms = {r.name: r for r in read_rooms()}
+let exits = [(9, 0), (0, 9), (18, 9), (9, 18)]
+
+println(a_star.distances([exits[2]], neighbors(rooms['T'])))
