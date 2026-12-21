@@ -1,4 +1,5 @@
 use std.console{lines};
+use std.progress.*;
 use std.iter;
 use std.a_star;
 use std.grid;
@@ -38,12 +39,19 @@ fn read_grid() {
 }
 
 
-fn neighbors(g) {
+let rooms = {r.name: r for r in read_rooms()}
+
+let pg = ProgressGroup(#total)
+let pgs = [pg.progress(rooms.keys(), "level {level}") for level in 0..9]
+
+
+// Expansion level 0: The distances between all doors in each mundane room instantiation
+
+fn level0_neighbors(room: Room) {
     fn neighbors_of(p) {
-        println(p)
         gen {
-            for q in grid.neighbors4(p, g.mundane.shape()) {
-                if g.mundane[q.0, q.1] == '.' {
+            for q in grid.neighbors4(p, room.mundane.shape()) {
+                if room.mundane[q...] == '.' {
                     yield (q, 1)
                 }
             }
@@ -52,8 +60,91 @@ fn neighbors(g) {
     neighbors_of
 }
 
+let doors = {#N: (0, 9), #W:(9, 0), #E: (9, 18), #S:(18, 9)}
+let mut distances = HashMap()
+for r in pgs[0] {
+    for (start, p0) in doors {
+        let ds = a_star.distances([p0], level0_neighbors(rooms[r]))
+        for (exit, p1) in doors {
+            distances[(r, start, exit)] = ds.get(p1, -2) + 1
+        }
+    }
+}
 
-let rooms = {r.name: r for r in read_rooms()}
-let exits = [(9, 0), (0, 9), (18, 9), (9, 18)]
+// Expansion level >0:
+//   Distances between rooms in a recursive expansion are not on a simple 
+//   grid. Instead, the rooms of the previous level are the edges and the
+//   doors between rooms are graph nodes with up to 6 neighbors.
 
-println(a_star.distances([exits[2]], neighbors(rooms['T'])))
+fn leveln_neighbors(distances: HashMap, room: Room) {
+    fn neighbors_of(q) {
+        gen {
+            for n in neighbors6(q...) {
+                let (r, c, d1, d0) = n
+                let k = room.recursive.get((r, c))
+                if k == nothing {
+                    continue
+                }
+                let d = distances[(k, d0, d1)]
+                if d != -1 {
+                    yield (normalize(r, c, d1), d)
+                }
+            }
+        }
+    }
+    neighbors_of
+}
+
+fn normalize(r:Int, c:Int, d:Symbol) {
+    match d {
+        #E => (r, c + 1, #W)
+        #W => (r, c, #W)
+        #N => (r, c, #N)
+        #S => (r + 1, c, #N)
+    }
+}
+
+fn neighbors6(r:Int, c:Int, d: Symbol) {
+    match d {
+        #W => gen {
+            yield (r, c, #E, #W)
+            yield (r, c, #N, #W)
+            yield (r, c, #S, #W)
+            yield (r, c - 1, #N, #E)
+            yield (r, c - 1, #S, #E)
+            yield (r, c - 1, #W, #E)
+        }
+        #N => gen {
+            yield (r, c, #E, #N)
+            yield (r, c, #S, #N)
+            yield (r, c, #W, #N)
+            yield (r - 1, c, #E, #S)
+            yield (r - 1, c, #N, #S)
+            yield (r - 1, c, #W, #S)
+        }
+        x => raise "Unnormalized direction",
+    }
+}
+
+
+let doors = {#N: (0, 9, #N), #W:(9, 0, #W), #E: (9, 19, #W), #S:(19, 9, #N)}
+for expansion in 0..8 {
+    let next_distances = HashMap()
+    for r in pgs[expansion + 1] {
+        for (start, p0) in doors {
+            let ds = a_star.distances([p0], leveln_neighbors(distances, rooms[r]))
+            for (exit, p1) in doors {
+                next_distances[(r, start, exit)] = ds.get(p1, -1)
+            }
+        }
+    }
+    distances = next_distances
+}
+
+// Final expansion
+let ds = a_star.distances([doors[#W]], leveln_neighbors(distances, rooms['T']))
+
+let result = ds[(9, 19, #W)] - 1
+
+print("Day 12, part 1: ")
+println(result)

@@ -1,0 +1,82 @@
+use std.console;
+use std.step_fn;
+use std.step_fn.*;
+
+let input = console.lines().to_list()
+
+
+/// Part 1 shows off by compiling the input as a macro.
+macro part1(input) {
+    let mut out = [quote { let mut acc = 2026 }]
+
+    for line in eval(input) {
+        let parts = line.split()
+        let op = if parts[3] == "+" {
+            quote { acc + $(Int(parts[4])) }
+        } else {
+            quote { $(Int(parts[2])) - acc }
+        }
+
+        if len(parts) <= 5 {
+            out.push(quote { acc = $op });
+        } else {
+            let cond = if parts[7] == "<" {
+                quote { acc < $(Int(parts[8])) }
+            } else {
+                quote { acc > $(Int(parts[8])) }
+            }
+            out.push(quote { if $cond { acc = $op } });         
+        }
+    }
+
+    out.push(quote { acc });
+    
+    quote { $(out)... }
+}
+
+
+/// Part 2 applies the input as transformations on a stepwise function.
+fn part2(input) {
+    let mut acc = step_fn.constant(1)
+
+    for line in input {
+        let parts = line.split()
+
+        let op = if parts[3] == "+" {
+            let n = Int(parts[4]);
+            |sf| sf.transform_x(|x| n + x)
+        } else {
+            let n = Int(parts[2]);
+            |sf| sf.invert_x().transform_x(|x| 1 + n + x)
+        }
+
+        if len(parts) <= 5 {
+            acc = op(acc)
+        } else {
+            if parts[7] == "<" {
+                let (lhs, rhs) = acc.split(Int(parts[8]), 0)
+                acc = merge(op(lhs), rhs, |a, b| a + b)                
+            } else {
+                let (lhs, rhs) = acc.split(Int(parts[8]) + 1, 0)
+                acc = merge(lhs, op(rhs), |a, b| a + b)                          
+            }
+        }
+    }
+
+    acc[2026]
+}
+
+fn acc_plus_n(n: Int) {
+    |sf| sf.transform_x(|x| n + x)
+}
+
+fn n_minus_acc(n: Int) {
+    |sf| sf.invert_x().transform_x(|x| 1 + n + x)
+}
+
+
+print("Day 11, part 1: ")
+println(part1!(input))
+
+print("Day 11, part 2: ")
+println(part2(input))
