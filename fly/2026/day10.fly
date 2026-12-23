@@ -1,0 +1,56 @@
+use std.console;
+use std.progress.*;
+use std.iter;
+use std.a_star;
+use std.grid;
+
+
+fn read_grids() {
+    gen {
+        loop {
+            yield read_grid();
+
+            if read_line() == nothing {
+                break
+            }
+        }
+    }
+}
+
+
+fn read_grid() {
+    let block = console.lines().take_while(|row| row != "")
+    grid.from_lines(block)
+}
+
+
+fn bot_positions(g) {
+    find(g, '@')
+}
+
+fn shelter_positions(g) {
+    find(g, 'S')
+}
+
+fn grid_neighbors(g) {
+    fn neighbors(p) {
+        gen  {
+            for n in grid.neighbors4(p, g.shape()) {
+                if g[n...] != '#' {
+                    yield (n, 1)
+                }
+            }
+        }
+    }
+    neighbors
+}
+
+
+fn count_instructions(g) {
+    let ds = a_star.distances(bot_positions(g), grid_neighbors(g))
+    sum((ds[p] for p in shelter_positions(g)))
+}
+
+let result = prod((count_instructions(g) for g in read_grids()))
+
+println("Day 12, part 1: ", result)
