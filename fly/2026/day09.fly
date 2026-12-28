@@ -1,0 +1,228 @@
+use std.console;
+use std.progress.*;
+use std.amb;
+use std.iter;
+use std.grid;
+
+
+fn pd_right(p) { (p.0, p.1, #right) }
+fn pd_left(p) { (p.0, p.1 - 1, #right) }
+fn pd_down(p) { (p.0, p.1, #down) }
+fn pd_up(p) { (p.0 - 1, p.1, #down) }
+
+fn this_pos(pd) { (pd.0, pd.1) }
+fn other_pos(pd) { if pd.2 == #right { (pd.0, pd.1 + 1) } else { (pd.0 + 1, pd.1) } }
+
+
+struct State {
+    edges: Dict[Tuple, Symbol],
+    fragments: Dict[Tuple, Tuple],
+    width: Int,
+}
+
+fn set_edge(state: State, pd, x) -> State {
+    let old = state.edges.get(pd)
+    if (old == nothing) || (old == x) {
+        return state
+    }
+    State (
+        state.edges.setindex(upd(old, x), pd),
+        if x == #on {
+            connect_fragments(state.fragments, pd)
+        } else {
+            state.fragments
+        },
+        state.width,
+    )
+}
+
+fn force_edges(state, p, l, r, u, d) {
+    state
+        .set_edge(pd_right(p), r)
+        .set_edge(pd_down(p), d)
+        .set_edge(pd_left(p), l)
+        .set_edge(pd_up(p), u)
+}
+
+fn rebuild_grid(state: State) {
+    let mut board = Array.fill('.', state.width, state.width)
+    for i in 0..state.width {
+        for j in 0..state.width {
+            let p = (i, j)
+            let l = state.edges.get(pd_left(p), #off)
+            let r = state.edges.get(pd_right(p), #off)
+            let u = state.edges.get(pd_up(p), #off)
+            let d = state.edges.get(pd_down(p), #off)
+            cond! {
+                l == #off && r == #off && u == #off && d == #off => board[i, j] = '#'
+                l == #on && r == #on && u == #off && d == #off => board[i, j] = '─'
+                l == #off && r == #off && u == #on && d == #on => board[i, j] = '│'
+                l == #on && r == #off && u == #off && d == #on => board[i, j] = '┐'
+                l == #on && r == #off && u == #on && d == #off => board[i, j] = '┘'
+                l == #off && r == #on && u == #on && d == #off => board[i, j] = '└'
+                l == #off && r == #on && u == #off && d == #on => board[i, j] = '┌'
+            }
+        }
+    }
+    board
+}
+
+fn show_grid(board) {
+    for i in 0..board.shape().0 {
+        for j in 0..board.shape().1 {
+            print(board[i, j])
+        }
+        println("")
+    }
+}
+
+/// Deduce unknown edges as far as possible.
+fn fill_obvious(state, queue) {
+    let mut state = state
+    let pending = Deque()
+    for pd in queue { pending.push_back(pd) }
+
+    while len(pending) > 0 {
+        let pd = pending.pop_front()
+        if state.edges.get(pd, #off) != #unknown { continue }
+
+        let x = infer(state.edges, pd)
+        if x != #unknown {
+            state = state.set_edge(pd, x)
+            for pd_ in frontier(pd) { pending.push_back(pd_) }
+        }
+    }
+    state
+}
+
+fn infer(edges, pd) {
+    upd(infer_at(edges, this_pos(pd)), infer_at(edges, other_pos(pd)))
+}
+
+/// What the edges around tile `p` imply for its unknown ones.
+fn infer_at(edges, p) {
+    let around = [edges.get(pd, #off) for pd in edges_around(p)]
+    cond! {
+        count(around, #on) == 2 => #off,
+        count(around, #off) == 2 => #on,
+        _ => #unknown,
+    }
+}
+
+/// The edges around both ends of `pd`.
+fn frontier(pd) {
+    [e for p in [this_pos(pd), other_pos(pd)] for e in edges_around(p)]
+}
+
+fn edges_around(p) { [pd_left(p), pd_right(p), pd_up(p), pd_down(p)] }
+
+fn connect_fragments(fs, pd) {
+    let mut fs = fs
+    let a = find_root(fs, this_pos(pd))
+    let b = find_root(fs, other_pos(pd))
+    cond! {
+        a != b => fs[b] = a,
+        a == find_root(fs, (0, 0)) => { },  // this is the solution (one big cycle)
+        _ => amb.retry(),
+    }
+    fs
+}
+
+fn find_root(fs, p) {
+    let mut p = p
+    while fs.get(p, p) != p { p = fs[p] }
+    p
+}
+
+
+fn upd(e, x) {
+    cond! {
+        x == e => e,
+        x == #unknown => e,
+        e == #unknown => x,
+        _ => amb.retry(),
+    }
+}
+
+fn solve(state) {
+    amb.first_solution(|| solve_(state))
+}
+
+/// Guess the edges that can't be deduced, backtracking to the first solution.
+fn solve_(state) {
+    let pd = next_unknown(state)
+    if pd == nothing { return state }
+
+    let x = amb.amb([#on, #off])
+    solve_(fill_obvious(state.set_edge(pd, x), frontier(pd)))
+}
+
+fn next_unknown(state) {
+    for j in 0..state.width {
+        for i in 0..state.width {
+            for pd in [pd_right((i, j)), pd_down((i, j))] {
+                if state.edges.get(pd, #off) == #unknown { return pd }
+            }
+        }
+    }
+    nothing
+}
+
+
+fn initialize_state() {
+    let board = grid.from_lines(console.lines())
+    let (height, width) = board.shape()
+    
+    let mut edges = {}
+    for i in 0..height {
+        for j in 0..width {
+            if j < width - 1 {
+                edges[pd_right((i, j))] = #unknown
+            }
+            if i < height - 1 {
+                edges[pd_down((i, j))] = #unknown
+            }
+        }
+    }
+    
+    let mut state = State(
+        edges,
+        {},
+        width,
+    )
+
+    for i in 0..height {
+        for j in 0..width {
+            match board[i, j] {
+                '#' => state = state.force_edges((i, j), #off, #off, #off, #off)
+                '-' => state = state.force_edges((i, j), #on, #on, #off, #off)
+                '|' => state = state.force_edges((i, j), #off, #off, #on, #on)
+                '7' => state = state.force_edges((i, j), #on, #off, #off, #on)
+                'J' => state = state.force_edges((i, j), #on, #off, #on, #off)
+                'L' => state = state.force_edges((i, j), #off, #on, #on, #off)
+                'F' => state = state.force_edges((i, j), #off, #on, #off, #on)
+                '.' => { }
+            }
+        }
+    }
+
+    state
+}
+
+fn score(board) {
+    let cost_table = {'│': 2, '─': 3, '┌': 5, '┐': 7, '└': 11, '┘': 13}
+    let mut result = 0
+    for i in 0..board.shape().0 {
+        for j in 0..board.shape().1 {
+            result += cost_table.get(board[i, j], 0) * (1 + i + j * 1000)
+        }
+    }
+    result
+}
+
+
+let state = initialize_state()
+let state = fill_obvious(state, state.edges.keys())
+
+println("Day 9, part 1:", score(rebuild_grid(state)))
+println("Day 9, part 2:", score(rebuild_grid(solve(state))))
